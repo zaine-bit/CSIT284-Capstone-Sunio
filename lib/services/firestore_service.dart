@@ -3,6 +3,8 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import '../data/menu_data.dart';
 import '../models/canteen_order.dart';
 import '../models/food_item.dart';
+import '../utils/order_rules.dart';
+import '../utils/student_id.dart';
 
 /// All Firebase (Firestore) reads and writes live here.
 ///
@@ -38,6 +40,10 @@ class FirestoreService {
   /// DELETE
   Future<void> deleteMenuItem(String id) => _menu.doc(id).delete();
 
+    /// UPDATE: mark a dish as sold out / available again.
+  Future<void> setMenuItemAvailable(String id, bool available) =>
+      _menu.doc(id).update({'available': available});
+
   /// Uploads the sample menu from data/menu_data.dart if Firestore has none.
   Future<void> seedMenuIfEmpty() async {
     final existing = await _menu.limit(1).get();
@@ -56,7 +62,16 @@ class FirestoreService {
     required String studentId,
     required List<OrderLine> lines,
   }) async {
-    final total = lines.fold<int>(0, (sum, l) => sum + l.price * l.qty);
+        if (!StudentId.isValid(studentId)) {
+      throw ArgumentError('Invalid student ID');
+    }
+    final itemCount = lines.fold<int>(0, (s, l) => s + l.qty);
+    if (itemCount < 1 || itemCount > OrderRules.maxItemsPerOrder) {
+      throw ArgumentError(
+        'An order must have 1 to ${OrderRules.maxItemsPerOrder} items',
+      );
+    }
+    final total = lines.fold<int>(0, (acc, l) => acc + l.price * l.qty);
     final ref = await _orders.add({
       'studentId': studentId,
       'items': lines.map((l) => l.toMap()).toList(),

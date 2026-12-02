@@ -120,12 +120,12 @@ class _StaffOrdersTabState extends State<_StaffOrdersTab> {
           return const Center(child: CircularProgressIndicator());
         }
 
-        // Pending first (oldest first), then Ready (newest first)
+        // Pending first: small orders (oldest first), then large orders, then Ready
         final orders = [...snapshot.data!]..sort((a, b) {
             if (a.isReady != b.isReady) return a.isReady ? 1 : -1;
-            return a.isReady
-                ? b.createdAt.compareTo(a.createdAt)
-                : a.createdAt.compareTo(b.createdAt);
+            if (a.isReady) return b.createdAt.compareTo(a.createdAt);
+            if (a.isLarge != b.isLarge) return a.isLarge ? 1 : -1;
+            return a.createdAt.compareTo(b.createdAt);
           });
         final pendingCount = orders.where((o) => !o.isReady).length;
 
@@ -211,6 +211,15 @@ class _StaffOrderCard extends StatelessWidget {
             order.timeLabel,
             style: const TextStyle(color: AppColors.textMuted, fontSize: 13),
           ),
+          if (order.isLarge && !order.isReady)
+            Text(
+              'Large order: ${order.itemCount} items (prepare after smaller orders)',
+              style: const TextStyle(
+                color: AppColors.coral,
+                fontWeight: FontWeight.w700,
+                fontSize: 13,
+              ),
+            ),
           const SizedBox(height: 10),
           for (final line in order.lines)
             Padding(
@@ -324,10 +333,22 @@ class _StaffMenuTabState extends State<_StaffMenuTab> {
                     item.name,
                     style: const TextStyle(fontWeight: FontWeight.w700),
                   ),
-                  subtitle: Text('${item.category}  ·  ₱${item.price}'),
+                  subtitle: Text(
+                    '${item.category}  ·  ₱${item.price}'
+                    '${item.available ? '' : '  ·  SOLD OUT'}',
+                  ),
                   trailing: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
+                      Tooltip(
+                        message:
+                            item.available ? 'Mark sold out' : 'Mark available',
+                        child: Switch(
+                          value: item.available,
+                          onChanged: (v) => FirestoreService.instance
+                              .setMenuItemAvailable(item.id, v),
+                        ),
+                      ),
                       IconButton(
                         onPressed: () => showMenuItemDialog(context, item: item),
                         tooltip: 'Edit',
@@ -429,6 +450,7 @@ Future<void> showMenuItemDialog(BuildContext context, {FoodItem? item}) async {
               }
               final saved = FoodItem(
                 id: item?.id ?? '',
+                available: item?.available ?? true,
                 name: name.text.trim(),
                 description: desc.text.trim(),
                 price: p,

@@ -4,6 +4,8 @@ import '../models/canteen_order.dart';
 import '../models/food_item.dart';
 import '../services/firestore_service.dart';
 import '../theme/app_colors.dart';
+import '../utils/order_rules.dart';
+import '../widgets/confirm_dialog.dart';
 import '../widgets/food_image.dart';
 import 'order_status_screen.dart';
 
@@ -38,7 +40,25 @@ class _CartScreenState extends State<CartScreen> {
 
   int get _total => _lines.fold<int>(0, (s, e) => s + e.key.price * e.value);
 
+  int get _itemCount => _lines.fold<int>(0, (s, e) => s + e.value);
+
+  void _toast(String message) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
+  }
+
   void _change(FoodItem item, int delta) {
+    if (delta > 0) {
+      if (_itemCount >= OrderRules.maxItemsPerOrder) {
+        _toast('Max ${OrderRules.maxItemsPerOrder} items per order.');
+        return;
+      }
+      if ((widget.cart[item.id] ?? 0) >= OrderRules.maxPerItem) {
+        _toast('You can order up to ${OrderRules.maxPerItem} of the same item.');
+        return;
+      }
+    }
     setState(() {
       final qty = (widget.cart[item.id] ?? 0) + delta;
       if (qty <= 0) {
@@ -53,6 +73,15 @@ class _CartScreenState extends State<CartScreen> {
   Future<void> _placeOrder() async {
     final lines = _lines;
     if (lines.isEmpty || _placing) return;
+
+    final ok = await confirmDialog(
+      context,
+      title: 'Place this order?',
+      message: '$_itemCount items, ₱$_total. Pay with cash at pickup.',
+      confirmLabel: 'Place order',
+    );
+    if (!ok || !mounted) return;
+
     setState(() => _placing = true);
 
     try {
@@ -77,9 +106,12 @@ class _CartScreenState extends State<CartScreen> {
     } catch (e) {
       if (!mounted) return;
       setState(() => _placing = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Could not place order: $e')),
-      );
+      final message = (e is StateError)
+          ? e.message
+          : (e is ArgumentError)
+              ? '${e.message}'
+              : 'Could not place order: $e';
+      _toast(message);
     }
   }
 
@@ -139,6 +171,8 @@ class _CartScreenState extends State<CartScreen> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
+            _WaitInfo(itemCount: _itemCount),
+            const SizedBox(height: 12),
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
@@ -264,6 +298,50 @@ class _CartLine extends StatelessWidget {
           IconButton(
             onPressed: onAdd,
             icon: const Icon(Icons.add_circle_outline),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Shows the estimated wait, and a warning for large orders.
+class _WaitInfo extends StatelessWidget {
+  const _WaitInfo({required this.itemCount});
+
+  final int itemCount;
+
+  @override
+  Widget build(BuildContext context) {
+    final large = OrderRules.isLarge(itemCount);
+    final minutes = OrderRules.estimatedMinutes(itemCount);
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 250),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: large ? AppColors.accent : AppColors.primarySoft,
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Row(
+        children: [
+          Icon(
+            large ? Icons.schedule_rounded : Icons.timer_outlined,
+            color: AppColors.text,
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              large
+                  ? 'Large order ($itemCount items): prepared after smaller '
+                      'orders, ready in about $minutes min.'
+                  : 'Ready in about $minutes min  ·  '
+                      '$itemCount of ${OrderRules.maxItemsPerOrder} items',
+              style: const TextStyle(
+                color: AppColors.text,
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
           ),
         ],
       ),

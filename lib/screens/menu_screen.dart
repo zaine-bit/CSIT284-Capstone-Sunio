@@ -4,9 +4,12 @@ import 'package:flutter/material.dart';
 import '../data/menu_data.dart';
 import '../models/food_item.dart';
 import '../services/firestore_service.dart';
+import '../services/session_service.dart';
 import '../theme/app_colors.dart';
+import '../utils/order_rules.dart';
 import '../widgets/food_card.dart';
 import 'cart_screen.dart';
+import 'opening_screen.dart';
 import 'order_status_screen.dart';
 
 /// Category chips, animated list (from Firestore), add/remove, floating cart bar.
@@ -22,6 +25,7 @@ class MenuScreen extends StatefulWidget {
 class _MenuScreenState extends State<MenuScreen> {
   String _category = 'All';
   final Map<String, int> _cart = {}; // item id -> quantity
+  bool _cartLoaded = false; // true once the saved cart has been read
 
   late final Stream<List<FoodItem>> _menuStream =
       FirestoreService.instance.menuStream();
@@ -33,10 +37,83 @@ class _MenuScreenState extends State<MenuScreen> {
     FirestoreService.instance.seedMenuIfEmpty().catchError((Object e) {
       debugPrint('Menu seed failed: $e');
     });
+    _restoreCart();
   }
 
-  void _add(FoodItem item) =>
-      setState(() => _cart[item.id] = (_cart[item.id] ?? 0) + 1);
+  int get _cartCount => _cart.values.fold<int>(0, (a, b) => a + b);
+
+  void _toast(String message) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  // ---------- saved cart ----------
+
+  Future<void> _restoreCart() async {
+    final saved = await SessionService.loadCart(widget.studentId);
+    if (!mounted) return;
+    setState(() {
+      for (final e in saved.entries) {
+        _cart.putIfAbsent(e.key, () => e.value);
+      }
+      _cartLoaded = true;
+    });
+  }
+
+  void _persistCart() => SessionService.saveCart(widget.studentId, _cart);
+
+  /// Drops cart items that were deleted or sold out, and trims anything
+  /// over the order limits. Runs whenever the menu updates.
+  void _pruneCart(List<FoodItem> menu) {
+    if (!mounted || _cart.isEmpty || menu.isEmpty) return;
+    final sellable = {for (final i in menu) if (i.available) i.id};
+    var total = 0;
+    final cleaned = <String, int>{};
+    for (final e in _cart.entries) {
+      if (!sellable.contains(e.key)) continue;
+      var qty =
+          e.value > OrderRules.maxPerItem ? OrderRules.maxPerItem : e.value;
+      final room = OrderRules.maxItemsPerOrder - total;
+      if (qty > room) qty = room;
+      if (qty <= 0) continue;
+      cleaned[e.key] = qty;
+      total += qty;
+    }
+    final same = cleaned.length == _cart.length &&
+        cleaned.entries.every((e) => _cart[e.key] == e.value);
+    if (same) return;
+    setState(() {
+      _cart
+        ..clear()
+        ..addAll(cleaned);
+    });
+    _persistCart();
+    _toast('Some items in your cart are no longer available.');
+  }
+
+  // ---------- add / remove ----------
+
+  void _add(FoodItem item) {
+    if (!item.available) {
+      _toast('${item.name} is sold out.');
+      return;
+    }
+    if (_cartCount >= OrderRules.maxItemsPerOrder) {
+      _toast('Max ${OrderRules.maxItemsPerOrder} items per order. '
+          'Place this order first, then order again.');
+      return;
+    }
+    if ((_cart[item.id] ?? 0) >= OrderRules.maxPerItem) {
+      _toast('You can order up to ${OrderRules.maxPerItem} of the same item.');
+      return;
+    }
+    setState(() => _cart[item.id] = (_cart[item.id] ?? 0) + 1);
+    _persistCart();
+    if (_cartCount == OrderRules.largeOrderFrom) {
+      _toast('Large order: it will take longer to prepare.');
+    }
+  }
 
   void _remove(FoodItem item) {
     setState(() {
@@ -47,6 +124,16 @@ class _MenuScreenState extends State<MenuScreen> {
         _cart[item.id] = qty;
       }
     });
+    _persistCart();
+  }
+
+  Future<void> _logout() async {
+    await SessionService.clear();
+    if (!mounted) return;
+    Navigator.of(context).pushAndRemoveUntil(
+      MaterialPageRoute(builder: (_) => const OpeningScreen()),
+      (route) => false,
+    );
   }
 
   Future<void> _openCart(List<FoodItem> menu) async {
@@ -56,11 +143,17 @@ class _MenuScreenState extends State<MenuScreen> {
           studentId: widget.studentId,
           menu: menu,
           cart: _cart, // shared map: edits in the cart show up here too
-          onChanged: () => setState(() {}),
+          onChanged: () {
+            setState(() {});
+            _persistCart();
+          },
         ),
       ),
     );
-    if (placed == true && mounted) setState(() => _cart.clear());
+    if (placed == true && mounted) {
+      setState(() => _cart.clear());
+      _persistCart();
+    }
   }
 
   void _openOrders() {
@@ -94,6 +187,10 @@ class _MenuScreenState extends State<MenuScreen> {
             }
 
             final menu = snapshot.data!;
+            if (_cartLoaded) {
+              WidgetsBinding.instance
+                  .addPostFrameCallback((_) => _pruneCart(menu));
+            }
             final items = _category == 'All'
                 ? menu
                 : menu.where((i) => i.category == _category).toList();
@@ -197,7 +294,7 @@ class _MenuScreenState extends State<MenuScreen> {
             icon: const Icon(Icons.receipt_long_rounded),
           ),
           IconButton.filledTonal(
-            onPressed: () => Navigator.of(context).pop(),
+            onPressed: _logout,
             tooltip: 'Change student ID',
             icon: const Icon(Icons.logout_rounded),
           ),
