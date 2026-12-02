@@ -1,4 +1,4 @@
-# BreakBite (BiteHub): Canteen Pre-Order App
+# BiteHub: Canteen Pre-Order App
 
 **CSIT284 Capstone: X5. BreakBite**
 Sunio, Sam Nicole C. (Workstation 15)
