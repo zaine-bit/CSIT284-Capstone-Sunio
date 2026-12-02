@@ -1,7 +1,9 @@
+import 'dart:async';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../data/menu_data.dart';
+import '../models/canteen_order.dart';
 import '../models/food_item.dart';
 import '../services/firestore_service.dart';
 import '../services/session_service.dart';
@@ -27,6 +29,12 @@ class _MenuScreenState extends State<MenuScreen> {
   final Map<String, int> _cart = {}; // item id -> quantity
   bool _cartLoaded = false; // true once the saved cart has been read
 
+  // ----- "your order is ready" alert -----
+  StreamSubscription<List<CanteenOrder>>? _ordersSub;
+  Set<String>? _lastReady; // null until the first snapshot arrives
+  final Set<String> _seenReady = {}; // ready orders the student already saw
+  int _unseenReady = 0; // number shown on the badge
+
   late final Stream<List<FoodItem>> _menuStream =
       FirestoreService.instance.menuStream();
 
@@ -38,6 +46,13 @@ class _MenuScreenState extends State<MenuScreen> {
       debugPrint('Menu seed failed: $e');
     });
     _restoreCart();
+    _listenForReadyOrders();
+  }
+
+  @override
+  void dispose() {
+    _ordersSub?.cancel();
+    super.dispose();
   }
 
   int get _cartCount => _cart.values.fold<int>(0, (a, b) => a + b);
@@ -46,6 +61,62 @@ class _MenuScreenState extends State<MenuScreen> {
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  // ---------- ready-order alert ----------
+
+  void _listenForReadyOrders() {
+    _ordersSub = FirestoreService.instance
+        .ordersForStudent(widget.studentId)
+        .listen((orders) {
+      final ready = {for (final o in orders) if (o.isReady) o.id};
+      final isFirstLoad = _lastReady == null;
+      final newlyReady = ready.difference(_lastReady ?? <String>{});
+      _lastReady = ready;
+
+      if (!mounted) return;
+      setState(() => _unseenReady = ready.difference(_seenReady).length);
+
+      // Pop up only for orders that became Ready while the app is open
+      if (!isFirstLoad && newlyReady.isNotEmpty) {
+        _showReadyAlert(newlyReady.length);
+      }
+    }, onError: (Object e) => debugPrint('Order listener failed: $e'));
+  }
+
+  void _showReadyAlert(int count) {
+    final messenger = ScaffoldMessenger.of(context);
+    messenger
+      ..hideCurrentMaterialBanner()
+      ..showMaterialBanner(
+        MaterialBanner(
+          backgroundColor: const Color(0xFF2E9E6B),
+          leading: const Icon(Icons.notifications_active_rounded,
+              color: Colors.white),
+          content: Text(
+            count == 1
+                ? 'Your order is ready! Pick it up at the counter.'
+                : '$count orders are ready! Pick them up at the counter.',
+            style: const TextStyle(
+                color: Colors.white, fontWeight: FontWeight.w700),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () {
+                messenger.hideCurrentMaterialBanner();
+                _openOrders();
+              },
+              child:
+                  const Text('VIEW', style: TextStyle(color: Colors.white)),
+            ),
+            TextButton(
+              onPressed: messenger.hideCurrentMaterialBanner,
+              child: const Text('DISMISS',
+                  style: TextStyle(color: Colors.white)),
+            ),
+          ],
+        ),
+      );
   }
 
   // ---------- saved cart ----------
@@ -128,6 +199,7 @@ class _MenuScreenState extends State<MenuScreen> {
   }
 
   Future<void> _logout() async {
+    ScaffoldMessenger.of(context).clearMaterialBanners();
     await SessionService.clear();
     if (!mounted) return;
     Navigator.of(context).pushAndRemoveUntil(
@@ -156,12 +228,23 @@ class _MenuScreenState extends State<MenuScreen> {
     }
   }
 
-  void _openOrders() {
-    Navigator.of(context).push(
+  Future<void> _openOrders() async {
+    ScaffoldMessenger.of(context).hideCurrentMaterialBanner();
+    setState(() {
+      _seenReady.addAll(_lastReady ?? <String>{});
+      _unseenReady = 0;
+    });
+    await Navigator.of(context).push(
       MaterialPageRoute(
         builder: (_) => OrderStatusScreen(studentId: widget.studentId),
       ),
     );
+    // anything that turned Ready while they were looking counts as seen
+    if (!mounted) return;
+    setState(() {
+      _seenReady.addAll(_lastReady ?? <String>{});
+      _unseenReady = 0;
+    });
   }
 
   @override
@@ -288,10 +371,15 @@ class _MenuScreenState extends State<MenuScreen> {
               ],
             ),
           ),
-          IconButton.filledTonal(
-            onPressed: _openOrders,
-            tooltip: 'My orders',
-            icon: const Icon(Icons.receipt_long_rounded),
+          Badge(
+            isLabelVisible: _unseenReady > 0,
+            label: Text('$_unseenReady'),
+            backgroundColor: const Color(0xFF2E9E6B),
+            child: IconButton.filledTonal(
+              onPressed: _openOrders,
+              tooltip: 'My orders',
+              icon: const Icon(Icons.receipt_long_rounded),
+            ),
           ),
           IconButton.filledTonal(
             onPressed: _logout,
