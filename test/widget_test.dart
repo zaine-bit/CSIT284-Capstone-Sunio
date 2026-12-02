@@ -1,30 +1,28 @@
-// This is a basic Flutter widget test.
-//
-// To perform an interaction with a widget in your test, use the WidgetTester
-// utility in the flutter_test package. For example, you can send tap and scroll
-// gestures. You can also use WidgetTester to find child widgets in the widget
-// tree, read text, and verify that the values of widget properties are correct.
-
-import 'package:flutter/material.dart';
+import 'package:canteen_pre_order/utils/order_rules.dart';
+import 'package:canteen_pre_order/utils/student_id.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:canteen_pre_order/main.dart';
-
 void main() {
-  testWidgets('Counter increments smoke test', (WidgetTester tester) async {
-    // Build our app and trigger a frame.
-    await tester.pumpWidget(const MyApp());
+  test('student ID must be xx-xxxx-xxx', () {
+    expect(StudentId.isValid('24-7804-474'), isTrue);
+    expect(StudentId.isValid('2478044744'), isFalse);
+    expect(StudentId.isValid('24-780-4744'), isFalse);
+    expect(StudentId.isValid('ab-cdef-ghi'), isFalse);
+    expect(StudentId.isValid(''), isFalse);
+  });
 
-    // Verify that our counter starts at 0.
-    expect(find.text('0'), findsOneWidget);
-    expect(find.text('1'), findsNothing);
+  test('formatter adds dashes and ignores letters', () {
+    final result = StudentIdFormatter().formatEditUpdate(
+      TextEditingValue.empty,
+      const TextEditingValue(text: '24a7804474999'),
+    );
+    expect(result.text, '24-7804-474');
+  });
 
-    // Tap the '+' icon and trigger a frame.
-    await tester.tap(find.byIcon(Icons.add));
-    await tester.pump();
-
-    // Verify that our counter has incremented.
-    expect(find.text('0'), findsNothing);
-    expect(find.text('1'), findsOneWidget);
+  test('large orders take longer', () {
+    expect(OrderRules.isLarge(5), isFalse);
+    expect(OrderRules.isLarge(6), isTrue);
+    expect(OrderRules.estimatedMinutes(3), 11);
+    expect(OrderRules.estimatedMinutes(6), 27);
   });
 }

@@ -1,4 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import '../utils/order_rules.dart';
 
 /// One line inside an order (e.g. 2x Iced Tea).
 class OrderLine {
@@ -51,6 +52,18 @@ class CanteenOrder {
     final h = createdAt.hour % 12 == 0 ? 12 : createdAt.hour % 12;
     final m = createdAt.minute.toString().padLeft(2, '0');
     final ap = createdAt.hour >= 12 ? 'PM' : 'AM';
+    return '$h:$m $ap';
+  }
+
+  int get itemCount => lines.fold<int>(0, (s, l) => s + l.qty);
+  bool get isLarge => OrderRules.isLarge(itemCount);
+  int get estimatedMinutes => OrderRules.estimatedMinutes(itemCount);
+
+  String get readyAroundLabel {
+    final t = createdAt.add(Duration(minutes: estimatedMinutes));
+    final h = t.hour % 12 == 0 ? 12 : t.hour % 12;
+    final m = t.minute.toString().padLeft(2, '0');
+    final ap = t.hour >= 12 ? 'PM' : 'AM';
     return '$h:$m $ap';
   }
 

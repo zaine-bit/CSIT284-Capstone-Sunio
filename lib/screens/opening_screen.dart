@@ -7,6 +7,8 @@ import '../widgets/reveal.dart';
 import 'menu_screen.dart';
 import 'staff_screen.dart';
 import 'package:google_fonts/google_fonts.dart';
+import '../services/session_service.dart';
+import '../utils/student_id.dart';
 
 /// First screen: enter student ID, then go to the menu.
 class OpeningScreen extends StatefulWidget {
@@ -41,14 +43,17 @@ class _OpeningScreenState extends State<OpeningScreen>
     super.dispose();
   }
 
-  void _continue() {
+    Future<void> _continue() async {
     final id = _idController.text.trim();
-    if (id.isEmpty) {
-      setState(() => _error = 'Enter your student ID to continue');
+    final problem = StudentId.validate(id);
+    if (problem != null) {
+      setState(() => _error = problem);
       return;
     }
     setState(() => _error = null);
     FocusScope.of(context).unfocus();
+    await SessionService.save(id); // so a refresh keeps you in the menu
+    if (!mounted) return;
 
     Navigator.of(context).push(
       PageRouteBuilder(
@@ -205,6 +210,8 @@ class _OpeningScreenState extends State<OpeningScreen>
               const SizedBox(height: 18),
               TextField(
                 controller: _idController,
+                keyboardType: TextInputType.number,
+                inputFormatters: [StudentIdFormatter()],
                 textInputAction: TextInputAction.done,
                 onSubmitted: (_) => _continue(),
                 onChanged: (_) {

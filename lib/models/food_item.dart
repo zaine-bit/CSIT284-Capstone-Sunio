@@ -9,6 +9,7 @@ class FoodItem {
     required this.image,
     required this.category,
     this.tag,
+    this.available = true,
   });
 
   final String id; // Firestore document id ('' if not saved yet)
@@ -18,6 +19,7 @@ class FoodItem {
   final String image; // asset path, e.g. assets/images/menu_iced_tea.png
   final String category;
   final String? tag;
+  final bool available; // false = sold out
 
   factory FoodItem.fromDoc(DocumentSnapshot<Map<String, dynamic>> doc) {
     final d = doc.data() ?? <String, dynamic>{};
@@ -30,6 +32,7 @@ class FoodItem {
       image: d['image'] as String? ?? '',
       category: d['category'] as String? ?? 'Meals',
       tag: (tag == null || tag.isEmpty) ? null : tag,
+      available: d['available'] as bool? ?? true,
     );
   }
 
@@ -40,5 +43,6 @@ class FoodItem {
         'image': image,
         'category': category,
         'tag': tag,
+        'available': available,
       };
 }

@@ -8,6 +8,9 @@ import '../theme/app_colors.dart';
 import '../widgets/food_card.dart';
 import 'cart_screen.dart';
 import 'order_status_screen.dart';
+import '../services/session_service.dart';
+import '../utils/order_rules.dart';
+import 'opening_screen.dart';
 
 /// Category chips, animated list (from Firestore), add/remove, floating cart bar.
 class MenuScreen extends StatefulWidget {
@@ -35,8 +38,38 @@ class _MenuScreenState extends State<MenuScreen> {
     });
   }
 
-  void _add(FoodItem item) =>
-      setState(() => _cart[item.id] = (_cart[item.id] ?? 0) + 1);
+    int get _cartCount => _cart.values.fold<int>(0, (a, b) => a + b);
+
+  void _toast(String message) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  void _add(FoodItem item) {
+    if (_cartCount >= OrderRules.maxItemsPerOrder) {
+      _toast('Max ${OrderRules.maxItemsPerOrder} items per order. '
+          'Place this order first, then order again.');
+      return;
+    }
+    if ((_cart[item.id] ?? 0) >= OrderRules.maxPerItem) {
+      _toast('You can order up to ${OrderRules.maxPerItem} of the same item.');
+      return;
+    }
+    setState(() => _cart[item.id] = (_cart[item.id] ?? 0) + 1);
+    if (_cartCount == OrderRules.largeOrderFrom) {
+      _toast('Large order: it will take longer to prepare.');
+    }
+  }
+
+  Future<void> _logout() async {
+    await SessionService.clear();
+    if (!mounted) return;
+    Navigator.of(context).pushAndRemoveUntil(
+      MaterialPageRoute(builder: (_) => const OpeningScreen()),
+      (route) => false,
+    );
+  }
 
   void _remove(FoodItem item) {
     setState(() {
@@ -197,7 +230,7 @@ class _MenuScreenState extends State<MenuScreen> {
             icon: const Icon(Icons.receipt_long_rounded),
           ),
           IconButton.filledTonal(
-            onPressed: () => Navigator.of(context).pop(),
+            onPressed: _logout,
             tooltip: 'Change student ID',
             icon: const Icon(Icons.logout_rounded),
           ),

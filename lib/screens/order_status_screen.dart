@@ -200,6 +200,16 @@ class _OrderCard extends StatelessWidget {
             ),
           ],
           if (!order.isReady) ...[
+            const SizedBox(height: 12),
+            Text(
+              order.isLarge
+                  ? 'Large order: ready around ${order.readyAroundLabel}'
+                  : 'Ready around ${order.readyAroundLabel}',
+              style: TextStyle(
+                color: order.isLarge ? AppColors.coral : AppColors.textMuted,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
             const SizedBox(height: 8),
             TextButton.icon(
               onPressed: onCancel,
